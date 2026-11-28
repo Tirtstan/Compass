@@ -12,7 +12,7 @@ Compass needs Unity 6.0 or later. In **Window > Package Manager**, click **+ > A
 https://github.com/Tirtstan/Compass.git
 ```
 
-Add `#v1.1.0` to the end of the URL to pin a version.
+Add `#v1.2.0` to the end of the URL to pin a version.
 
 ## Use
 
@@ -28,10 +28,11 @@ Each navigator has these settings:
 
 - **Directions** picks which of the 8 directions it handles, and which of them wrap to the other end of the row or column when nothing is found.
 - **Preferred Targets** lists, per direction, targets to try before the spatial search. The first valid one wins.
+- **Fill Preferred Targets** searches around the navigator and fills each direction with up to 3 nearby targets, nearest first, for you to trim. **Empty Only** skips directions that already have targets, and **Replace All** refills them.
 - **Search Angle** sets how wide the search cone is. You can override it per direction, and 0 turns off the spatial search for that direction.
 - **Priority** breaks ties between candidates at the same distance.
 
-While a navigator is selected, the Scene view draws its links. Preferred links are solid, spatial links are dotted, and wrap links have a "(wrap)" label.
+While a navigator is selected, the Scene view draws its links, even inside menus that are saved hidden. Preferred links are solid, spatial links are dotted, and wrap links have a "(wrap)" label.
 
 ### Masks
 
