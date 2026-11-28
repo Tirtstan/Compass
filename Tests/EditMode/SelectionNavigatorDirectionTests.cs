@@ -275,6 +275,131 @@ namespace Compass.Tests
         }
 
         [Test]
+        public void AutomaticSearchPrefersNearestTargetOverBetterAlignedFartherOne()
+        {
+            // Haptics options: Reset sits bottom-left. Up should reach the nearest row above (Test),
+            // not the better-aligned Intensity spinner behind it.
+            GameObject sourceObject = CreateNavigatorObject(
+                "Reset",
+                Vector2.zero,
+                new Vector2(400f, 133f)
+            );
+            GameObject nearestObject = CreateNavigatorObject(
+                "Test",
+                new Vector2(561.5f, 574.5f),
+                new Vector2(301f, 102f)
+            );
+            GameObject alignedObject = CreateNavigatorObject(
+                "Spinner",
+                new Vector2(458.5f, 718.5f),
+                new Vector2(507f, 102f)
+            );
+            try
+            {
+                var source = sourceObject.GetComponent<SelectionNavigator>();
+                source.SetSearchAngle(SelectionNavigationDirection.Up, 90f);
+                var nearest = nearestObject.GetComponent<SelectionNavigator>();
+                var aligned = alignedObject.GetComponent<SelectionNavigator>();
+
+                SelectionNavigator resolved = source.FindAutomaticTarget(
+                    SelectionNavigationDirection.Up,
+                    new[] { aligned, nearest }
+                );
+
+                Assert.That(resolved, Is.EqualTo(nearest));
+            }
+            finally
+            {
+                Object.DestroyImmediate(sourceObject);
+                Object.DestroyImmediate(nearestObject);
+                Object.DestroyImmediate(alignedObject);
+            }
+        }
+
+        [Test]
+        public void AutomaticSearchKeepsRowNeighbourOverNearDiagonalTarget()
+        {
+            // Workshop details: Status sits right of a wide Publish button, with a small Relink
+            // button just below the gap. Left must stay in the row even though Relink's centre
+            // is much closer than Publish's.
+            GameObject sourceObject = CreateNavigatorObject(
+                "Status",
+                Vector2.zero,
+                new Vector2(134f, 134f)
+            );
+            GameObject rowObject = CreateNavigatorObject(
+                "Publish",
+                new Vector2(-400f, 0f),
+                new Vector2(634f, 134f)
+            );
+            GameObject diagonalObject = CreateNavigatorObject(
+                "Relink",
+                new Vector2(-149.5f, -141.5f),
+                new Vector2(133f, 133f)
+            );
+            try
+            {
+                var source = sourceObject.GetComponent<SelectionNavigator>();
+                var row = rowObject.GetComponent<SelectionNavigator>();
+                var diagonal = diagonalObject.GetComponent<SelectionNavigator>();
+
+                SelectionNavigator resolved = source.FindAutomaticTarget(
+                    SelectionNavigationDirection.Left,
+                    new[] { diagonal, row }
+                );
+
+                Assert.That(resolved, Is.EqualTo(row));
+            }
+            finally
+            {
+                Object.DestroyImmediate(sourceObject);
+                Object.DestroyImmediate(rowObject);
+                Object.DestroyImmediate(diagonalObject);
+            }
+        }
+
+        [Test]
+        public void AutomaticSearchSkipsTargetMostlyBehindTheNavigator()
+        {
+            // Collection over the main menu: a menu button behind the open panel overlaps the
+            // selected entry. Down must reach the next entry, not the button underneath.
+            GameObject sourceObject = CreateNavigatorObject(
+                "Entry",
+                Vector2.zero,
+                new Vector2(1480f, 160f)
+            );
+            GameObject behindObject = CreateNavigatorObject(
+                "Behind",
+                new Vector2(-874f, -41f),
+                new Vector2(592f, 134f)
+            );
+            GameObject nextObject = CreateNavigatorObject(
+                "Next",
+                new Vector2(0f, -171f),
+                new Vector2(1480f, 160f)
+            );
+            try
+            {
+                var source = sourceObject.GetComponent<SelectionNavigator>();
+                var behind = behindObject.GetComponent<SelectionNavigator>();
+                var next = nextObject.GetComponent<SelectionNavigator>();
+
+                SelectionNavigator resolved = source.FindAutomaticTarget(
+                    SelectionNavigationDirection.Down,
+                    new[] { behind, next }
+                );
+
+                Assert.That(resolved, Is.EqualTo(next));
+            }
+            finally
+            {
+                Object.DestroyImmediate(sourceObject);
+                Object.DestroyImmediate(behindObject);
+                Object.DestroyImmediate(nextObject);
+            }
+        }
+
+        [Test]
         public void EnteringScrollViewSkipsRowsClippedByItsViewport()
         {
             GameObject sourceObject = CreateNavigatorObject("Source", new Vector2(0f, 200f));

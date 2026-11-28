@@ -20,13 +20,16 @@ namespace Compass
         private const float DefaultDiagonalThresholdValue = 0.65f;
         private const float ScoreTieTolerance = 0.0001f;
         private const float MaxConeAngle = 89.9f;
+        private const float MaxAlongOverlapRatio = 0.5f;
 
-        // Sideways distance costs more than forward distance, so a target in the same row
-        // or column beats a slightly closer one off to the side.
-        private const float AcrossGapWeight = 2f;
+        // Sideways gaps count 1.5x in the gap distance, so a target in the same row or column
+        // beats a slightly closer one off to the side, while the nearest target in a group
+        // further away still wins over a better-aligned one behind it.
+        private const float AcrossGapWeight = 1.5f;
 
-        // Settles candidates whose edges both touch this navigator, such as overlapping layouts.
-        private const float CenterDistanceWeight = 0.05f;
+        // Only a tiebreak: settles candidates at the same gap, such as overlapping layouts,
+        // without outweighing a few pixels of real gap difference.
+        private const float CenterDistanceWeight = 0.001f;
 
         private static readonly List<SelectionNavigator> activeNavigators = new();
         private static readonly ReadOnlyCollection<SelectionNavigator> readOnlyActiveNavigators =
@@ -491,6 +494,17 @@ namespace Compass
             if (targetAlongCenter <= sourceAlongCenter + ScoreTieTolerance)
                 return false;
 
+            // The candidate must lie mostly beyond this navigator. Small overlaps from rotated or
+            // tightly packed layouts are fine, but a rect sharing most of this one's span is behind
+            // or in front of it (such as a button under an open panel), not its neighbour.
+            float alongOverlap = sourceAlongMax - targetAlongMin;
+            float smallerAlongExtent = Mathf.Min(
+                sourceAlongMax - sourceAlongMin,
+                targetAlongMax - targetAlongMin
+            );
+            if (alongOverlap > smallerAlongExtent * MaxAlongOverlapRatio)
+                return false;
+
             // Edge-to-edge gaps, so large targets are judged by their nearest side and not their centre.
             float alongGap = Mathf.Max(0f, targetAlongMin - sourceAlongMax);
             float acrossGap = Mathf.Max(
@@ -505,9 +519,9 @@ namespace Compass
 
             Vector2 sourceCenter = (sourceMin + sourceMax) * 0.5f;
             Vector2 targetCenter = (targetMin + targetMax) * 0.5f;
+            float weightedAcrossGap = acrossGap * AcrossGapWeight;
             score =
-                alongGap
-                + acrossGap * AcrossGapWeight
+                Mathf.Sqrt(alongGap * alongGap + weightedAcrossGap * weightedAcrossGap)
                 + Vector2.Distance(sourceCenter, targetCenter) * CenterDistanceWeight;
             return true;
         }

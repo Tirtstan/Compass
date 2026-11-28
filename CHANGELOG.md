@@ -10,7 +10,8 @@ This file lists the notable changes in each release. Versions follow [Semantic V
 
 ### Changed
 
-- The spatial search now measures edge to edge and makes sideways distance cost twice as much. A target in the same row or column beats a slightly closer one off to the side, and a target beside the navigator is never picked for up or down.
+- The spatial search now measures the gap between the nearest edges and weights sideways gaps 1.5 times. A target in the same row or column beats a slightly closer one off to the side, and a target beside the navigator is never picked for up or down.
+- A target that mostly overlaps the navigator, such as a button behind an open panel, is no longer picked as its neighbour.
 - Moving into a scroll view from outside skips items its viewport hides. Moves inside the scroll view still reach rows scrolled out of view.
 
 ### Fixed
