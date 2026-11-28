@@ -1,6 +1,6 @@
 {
     "name": "com.tirt.compass",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "displayName": "Compass",
     "description": "Spatial uGUI selection navigation. Directional input selects the nearest selectable, with masks, preferred targets and wrapping.",
     "unity": "6000.0",

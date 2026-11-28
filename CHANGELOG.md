@@ -2,6 +2,22 @@
 
 This file lists the notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-11-28
+
+### Added
+
+- **Fill Preferred Targets** in the Selection Navigator Inspector searches around the navigator and lists up to 3 targets per allowed direction, nearest first. **Empty Only** fills directions with no targets, and **Replace All** refills every direction. Targets visible with the navigator come first, then ones hidden on their own, so the list still works when a target is switched off.
+
+### Changed
+
+- The spatial search now measures edge to edge and makes sideways distance cost twice as much. A target in the same row or column beats a slightly closer one off to the side, and a target beside the navigator is never picked for up or down.
+- Moving into a scroll view from outside skips items its viewport hides. Moves inside the scroll view still reach rows scrolled out of view.
+
+### Fixed
+
+- The Scene view now draws links for navigators inside menus that are saved hidden. It treats the selected navigator's hidden parents as open, so links only disappear for targets that are hidden on their own.
+- The Scene view only matches navigators against others in the same scene.
+
 ## [1.1.0] - 2026-11-10
 
 ### Changed

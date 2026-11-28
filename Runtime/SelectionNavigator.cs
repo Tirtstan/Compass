@@ -19,6 +19,14 @@ namespace Compass
         internal const float DefaultSearchAngleValue = 60f;
         private const float DefaultDiagonalThresholdValue = 0.65f;
         private const float ScoreTieTolerance = 0.0001f;
+        private const float MaxConeAngle = 89.9f;
+
+        // Sideways distance costs more than forward distance, so a target in the same row
+        // or column beats a slightly closer one off to the side.
+        private const float AcrossGapWeight = 2f;
+
+        // Settles candidates whose edges both touch this navigator, such as overlapping layouts.
+        private const float CenterDistanceWeight = 0.05f;
 
         private static readonly List<SelectionNavigator> activeNavigators = new();
         private static readonly ReadOnlyCollection<SelectionNavigator> readOnlyActiveNavigators =
@@ -82,7 +90,7 @@ namespace Compass
         [SerializeField]
         private SelectionDirectionSettings downRight = new();
 
-        private readonly Vector3[] worldCorners = new Vector3[4];
+        private static readonly Vector3[] sharedWorldCorners = new Vector3[4];
         private Selectable selectable;
         private RectTransform rectTransform;
         private Canvas canvas;
@@ -373,47 +381,193 @@ namespace Compass
         public SelectionNavigator FindAutomaticTarget(
             SelectionNavigationDirection direction,
             IReadOnlyList<SelectionNavigator> candidates
+        ) => FindAutomaticTarget(direction, candidates, IsValidTarget);
+
+        /// <summary>
+        /// Finds the best spatial target from an explicit navigator set, using a custom rule for
+        /// which candidates can be selected. Editor previews use this to treat hidden menus as open.
+        /// </summary>
+        public SelectionNavigator FindAutomaticTarget(
+            SelectionNavigationDirection direction,
+            IReadOnlyList<SelectionNavigator> candidates,
+            Predicate<SelectionNavigator> isSelectable
         )
         {
             if (candidates == null)
                 throw new ArgumentNullException(nameof(candidates));
 
+            if (isSelectable == null)
+                throw new ArgumentNullException(nameof(isSelectable));
+
             if (!IsSingleDirection(direction) || !IsDirectionAllowed(direction))
                 return null;
 
-            CacheComponents();
-            Vector2 directionVector = GetDirectionVector(direction);
-            GetScreenRect(out Vector2 sourceMin, out Vector2 sourceMax);
-            Vector2 sourceEdgeCenter = GetFacingEdgeCenter(directionVector, sourceMin, sourceMax);
-            float minimumDot = Mathf.Cos(GetSearchAngle(direction) * Mathf.Deg2Rad);
             SelectionNavigator bestTarget = null;
-            float bestDistance = float.PositiveInfinity;
+            float bestScore = float.PositiveInfinity;
 
             for (int i = 0; i < candidates.Count; i++)
             {
                 SelectionNavigator candidate = candidates[i];
-                if (!IsValidTarget(candidate))
+                if (!isSelectable(candidate))
                     continue;
 
-                candidate.GetScreenRect(out Vector2 targetMin, out Vector2 targetMax);
-                Vector2 toTarget = (targetMin + targetMax) * 0.5f - sourceEdgeCenter;
-
-                float distance = toTarget.magnitude;
-                if (distance <= Mathf.Epsilon)
+                if (!TryScoreAutomaticTarget(direction, candidate, out float score))
                     continue;
 
-                float alignment = Vector2.Dot(directionVector, toTarget / distance);
-                if (alignment < minimumDot)
-                    continue;
-
-                if (IsBetterAutomaticTarget(candidate, distance, bestTarget, bestDistance))
+                if (IsBetterAutomaticTarget(candidate, score, bestTarget, bestScore))
                 {
                     bestTarget = candidate;
-                    bestDistance = distance;
+                    bestScore = score;
                 }
             }
 
             return bestTarget;
+        }
+
+        /// <summary>
+        /// Scores where a candidate sits relative to this navigator in one direction, from layout alone.
+        /// Lower scores are better. Returns false when the candidate is outside the search cone,
+        /// not ahead of this navigator, or fully clipped by a scroll viewport this navigator is not in.
+        /// Does not check whether the candidate can currently be selected.
+        /// </summary>
+        public bool TryScoreAutomaticTarget(
+            SelectionNavigationDirection direction,
+            SelectionNavigator candidate,
+            out float score
+        )
+        {
+            score = float.PositiveInfinity;
+            if (candidate == null || candidate == this || !IsSingleDirection(direction))
+                return false;
+
+            float searchAngle = GetSearchAngle(direction);
+            if (searchAngle <= Mathf.Epsilon)
+                return false;
+
+            GetScreenRect(out Vector2 sourceMin, out Vector2 sourceMax);
+            if (
+                !candidate.TryGetVisibleScreenRect(
+                    this,
+                    out Vector2 targetMin,
+                    out Vector2 targetMax
+                )
+            )
+                return false;
+
+            Vector2 along = GetDirectionVector(direction);
+            Vector2 across = new(-along.y, along.x);
+            Project(
+                sourceMin,
+                sourceMax,
+                along,
+                out float sourceAlongMin,
+                out float sourceAlongMax
+            );
+            Project(
+                targetMin,
+                targetMax,
+                along,
+                out float targetAlongMin,
+                out float targetAlongMax
+            );
+            Project(
+                sourceMin,
+                sourceMax,
+                across,
+                out float sourceAcrossMin,
+                out float sourceAcrossMax
+            );
+            Project(
+                targetMin,
+                targetMax,
+                across,
+                out float targetAcrossMin,
+                out float targetAcrossMax
+            );
+
+            // The candidate's middle must lie past this navigator's middle in the move direction.
+            float sourceAlongCenter = (sourceAlongMin + sourceAlongMax) * 0.5f;
+            float targetAlongCenter = (targetAlongMin + targetAlongMax) * 0.5f;
+            if (targetAlongCenter <= sourceAlongCenter + ScoreTieTolerance)
+                return false;
+
+            // Edge-to-edge gaps, so large targets are judged by their nearest side and not their centre.
+            float alongGap = Mathf.Max(0f, targetAlongMin - sourceAlongMax);
+            float acrossGap = Mathf.Max(
+                0f,
+                Mathf.Max(targetAcrossMin - sourceAcrossMax, sourceAcrossMin - targetAcrossMax)
+            );
+
+            // Cone test against the candidate's nearest point: a target beside this one is never "ahead".
+            float maxSlope = Mathf.Tan(Mathf.Min(searchAngle, MaxConeAngle) * Mathf.Deg2Rad);
+            if (acrossGap > alongGap * maxSlope)
+                return false;
+
+            Vector2 sourceCenter = (sourceMin + sourceMax) * 0.5f;
+            Vector2 targetCenter = (targetMin + targetMax) * 0.5f;
+            score =
+                alongGap
+                + acrossGap * AcrossGapWeight
+                + Vector2.Distance(sourceCenter, targetCenter) * CenterDistanceWeight;
+            return true;
+        }
+
+        private static void Project(
+            Vector2 min,
+            Vector2 max,
+            Vector2 axis,
+            out float low,
+            out float high
+        )
+        {
+            float a = Vector2.Dot(min, axis);
+            float b = Vector2.Dot(new Vector2(min.x, max.y), axis);
+            float c = Vector2.Dot(max, axis);
+            float d = Vector2.Dot(new Vector2(max.x, min.y), axis);
+            low = Mathf.Min(Mathf.Min(a, b), Mathf.Min(c, d));
+            high = Mathf.Max(Mathf.Max(a, b), Mathf.Max(c, d));
+        }
+
+        /// <summary>
+        /// This navigator's screen rect, cut to every scroll viewport (RectMask2D or Mask) around it
+        /// that does not also contain <paramref name="viewer"/>. Entering a scroll view from outside
+        /// then lands on what the player can see, while moves inside it can still reach hidden rows.
+        /// </summary>
+        private bool TryGetVisibleScreenRect(
+            SelectionNavigator viewer,
+            out Vector2 min,
+            out Vector2 max
+        )
+        {
+            GetScreenRect(out min, out max);
+            Camera eventCamera = GetEventCamera();
+
+            for (Transform parent = transform.parent; parent != null; parent = parent.parent)
+            {
+                if (!IsClippingViewport(parent) || viewer.transform.IsChildOf(parent))
+                    continue;
+
+                GetScreenRect(
+                    (RectTransform)parent,
+                    eventCamera,
+                    out Vector2 clipMin,
+                    out Vector2 clipMax
+                );
+                min = Vector2.Max(min, clipMin);
+                max = Vector2.Min(max, clipMax);
+                if (min.x >= max.x || min.y >= max.y)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool IsClippingViewport(Transform candidate)
+        {
+            if (candidate.TryGetComponent(out RectMask2D rectMask) && rectMask.enabled)
+                return true;
+
+            return candidate.TryGetComponent(out Mask mask) && mask.enabled;
         }
 
         /// <summary>
@@ -431,10 +585,23 @@ namespace Compass
         public SelectionNavigator FindWrapTarget(
             SelectionNavigationDirection direction,
             IReadOnlyList<SelectionNavigator> candidates
+        ) => FindWrapTarget(direction, candidates, IsValidTarget);
+
+        /// <summary>
+        /// Finds the wrap target from an explicit navigator set, using a custom rule for which
+        /// candidates can be selected.
+        /// </summary>
+        public SelectionNavigator FindWrapTarget(
+            SelectionNavigationDirection direction,
+            IReadOnlyList<SelectionNavigator> candidates,
+            Predicate<SelectionNavigator> isSelectable
         )
         {
             if (candidates == null)
                 throw new ArgumentNullException(nameof(candidates));
+
+            if (isSelectable == null)
+                throw new ArgumentNullException(nameof(isSelectable));
 
             if (
                 !IsSingleDirection(direction)
@@ -476,7 +643,7 @@ namespace Compass
                 minCross = Mathf.Min(minCross, cross);
                 maxCross = Mathf.Max(maxCross, cross);
 
-                if (!IsValidTarget(candidate))
+                if (!isSelectable(candidate))
                     continue;
 
                 if (along < bestAlong)
@@ -505,25 +672,35 @@ namespace Compass
             return null;
         }
 
-        private bool IsBetterAutomaticTarget(
+        private static bool IsBetterAutomaticTarget(
             SelectionNavigator candidate,
-            float distance,
+            float score,
             SelectionNavigator bestTarget,
-            float bestDistance
+            float bestScore
         )
         {
-            if (bestTarget == null || distance < bestDistance - ScoreTieTolerance)
+            if (bestTarget == null || score < bestScore - ScoreTieTolerance)
                 return true;
 
-            return Mathf.Abs(distance - bestDistance) <= ScoreTieTolerance
+            return Mathf.Abs(score - bestScore) <= ScoreTieTolerance
                 && candidate.priority > bestTarget.priority;
         }
 
         private void GetScreenRect(out Vector2 min, out Vector2 max)
         {
             CacheComponents();
-            rectTransform.GetWorldCorners(worldCorners);
-            Camera eventCamera = GetEventCamera();
+            GetScreenRect(rectTransform, GetEventCamera(), out min, out max);
+        }
+
+        private static void GetScreenRect(
+            RectTransform target,
+            Camera eventCamera,
+            out Vector2 min,
+            out Vector2 max
+        )
+        {
+            Vector3[] worldCorners = sharedWorldCorners;
+            target.GetWorldCorners(worldCorners);
             min = max = RectTransformUtility.WorldToScreenPoint(eventCamera, worldCorners[0]);
 
             for (int i = 1; i < worldCorners.Length; i++)
@@ -535,24 +712,6 @@ namespace Compass
                 min = Vector2.Min(min, corner);
                 max = Vector2.Max(max, corner);
             }
-        }
-
-        private static Vector2 GetFacingEdgeCenter(Vector2 direction, Vector2 min, Vector2 max)
-        {
-            Vector2 center = (min + max) * 0.5f;
-            float x =
-                direction.x > 0f
-                    ? max.x
-                    : direction.x < 0f
-                        ? min.x
-                        : center.x;
-            float y =
-                direction.y > 0f
-                    ? max.y
-                    : direction.y < 0f
-                        ? min.y
-                        : center.y;
-            return new Vector2(x, y);
         }
 
         private Camera GetEventCamera()
@@ -577,7 +736,7 @@ namespace Compass
 
         private void CacheCanvas()
         {
-            canvas = GetComponentInParent<Canvas>();
+            canvas = GetComponentInParent<Canvas>(true);
             canvasCached = true;
         }
 

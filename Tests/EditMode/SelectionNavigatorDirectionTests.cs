@@ -234,6 +234,88 @@ namespace Compass.Tests
         }
 
         [Test]
+        public void AutomaticSearchSkipsWideTargetBelowTheRow()
+        {
+            // Workshop details: a wide spinner sits under a row of two buttons. Moving Right from
+            // the left button must reach its row neighbour, not slide down onto the spinner.
+            GameObject sourceObject = CreateNavigatorObject(
+                "Source",
+                new Vector2(-198f, 117f),
+                new Vector2(268f, 80f)
+            );
+            GameObject neighbourObject = CreateNavigatorObject(
+                "Neighbour",
+                new Vector2(198f, 117f),
+                new Vector2(268f, 80f)
+            );
+            GameObject spinnerObject = CreateNavigatorObject(
+                "Spinner",
+                new Vector2(100f, 0f),
+                new Vector2(544f, 80f)
+            );
+            try
+            {
+                var source = sourceObject.GetComponent<SelectionNavigator>();
+                var neighbour = neighbourObject.GetComponent<SelectionNavigator>();
+                var spinner = spinnerObject.GetComponent<SelectionNavigator>();
+
+                SelectionNavigator resolved = source.FindAutomaticTarget(
+                    SelectionNavigationDirection.Right,
+                    new[] { spinner, neighbour }
+                );
+
+                Assert.That(resolved, Is.EqualTo(neighbour));
+            }
+            finally
+            {
+                Object.DestroyImmediate(sourceObject);
+                Object.DestroyImmediate(neighbourObject);
+                Object.DestroyImmediate(spinnerObject);
+            }
+        }
+
+        [Test]
+        public void EnteringScrollViewSkipsRowsClippedByItsViewport()
+        {
+            GameObject sourceObject = CreateNavigatorObject("Source", new Vector2(0f, 200f));
+            var viewportObject = new GameObject(
+                "Viewport",
+                typeof(RectTransform),
+                typeof(RectMask2D)
+            );
+            var viewport = viewportObject.GetComponent<RectTransform>();
+            viewport.sizeDelta = new Vector2(300f, 200f);
+            viewport.anchoredPosition = Vector2.zero;
+            GameObject hiddenObject = CreateNavigatorObject("Hidden", new Vector2(0f, 150f));
+            GameObject visibleObject = CreateNavigatorObject("Visible", new Vector2(0f, 50f));
+            hiddenObject.transform.SetParent(viewport, false);
+            visibleObject.transform.SetParent(viewport, false);
+            try
+            {
+                var source = sourceObject.GetComponent<SelectionNavigator>();
+                var hidden = hiddenObject.GetComponent<SelectionNavigator>();
+                var visible = visibleObject.GetComponent<SelectionNavigator>();
+
+                SelectionNavigator resolved = source.FindAutomaticTarget(
+                    SelectionNavigationDirection.Down,
+                    new[] { hidden, visible }
+                );
+
+                Assert.That(resolved, Is.EqualTo(visible));
+                Assert.That(
+                    visible.FindAutomaticTarget(SelectionNavigationDirection.Up, new[] { hidden }),
+                    Is.EqualTo(hidden),
+                    "Moves inside the viewport should still reach rows scrolled out of view."
+                );
+            }
+            finally
+            {
+                Object.DestroyImmediate(sourceObject);
+                Object.DestroyImmediate(viewportObject);
+            }
+        }
+
+        [Test]
         public void WrapFindsOppositeEndWhenNothingFound()
         {
             GameObject topObject = CreateNavigatorObject("Top", new Vector2(0f, 200f));

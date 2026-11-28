@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -15,6 +16,7 @@ namespace Compass.Editor
         private const float DirectionGroupPadding = 3f;
         private const float PresetButtonHeight = 20f;
         private const float PresetSeparation = 5f;
+        private const int MaxFilledTargets = 3;
 
         private static readonly Color upColor = new(0.2f, 0.9f, 0.42f, 1f);
         private static readonly Color downColor = new(1f, 0.82f, 0.18f, 1f);
@@ -110,6 +112,8 @@ namespace Compass.Editor
             DrawDirections();
 
             DrawDiagnostics();
+
+            DrawFillPreferredTargets();
 
             EditorGUILayout.PropertyField(defaultSearchAngle);
             if (HasDiagonalDirections())
@@ -574,7 +578,9 @@ namespace Compass.Editor
                 return;
 
             SelectionNavigationDirection directions = navigator.AllowedDirections;
-            IReadOnlyList<SelectionNavigator> navigators = FindNavigatorsInContext(navigator);
+            List<SelectionNavigator> navigators = FindNavigatorsInContext(navigator);
+            Predicate<SelectionNavigator> isSelectable = candidate =>
+                IsPreviewSelectable(navigator, candidate);
 
             for (int i = 0; i < allDirections.Length; i++)
             {
@@ -594,7 +600,7 @@ namespace Compass.Editor
                     if (preferredTarget != null)
                         DrawLink(navigator, preferredTarget, direction, LinkKind.Preferred);
 
-                    if (navigator.IsValidTarget(preferredTarget))
+                    if (isSelectable(preferredTarget))
                     {
                         hasValidPreferredTarget = true;
                         break;
@@ -608,7 +614,8 @@ namespace Compass.Editor
 
                 SelectionNavigator automaticTarget = navigator.FindAutomaticTarget(
                     direction,
-                    navigators
+                    navigators,
+                    isSelectable
                 );
                 if (automaticTarget != null)
                 {
@@ -616,33 +623,214 @@ namespace Compass.Editor
                     continue;
                 }
 
-                SelectionNavigator wrapTarget = navigator.FindWrapTarget(direction, navigators);
+                SelectionNavigator wrapTarget = navigator.FindWrapTarget(
+                    direction,
+                    navigators,
+                    isSelectable
+                );
                 if (wrapTarget != null)
                     DrawLink(navigator, wrapTarget, direction, LinkKind.Wrap);
             }
         }
 
-        private static IReadOnlyList<SelectionNavigator> FindNavigatorsInContext(
+        /// <summary>
+        /// Every navigator in the selected navigator's scene, or in its prefab stage when one is open.
+        /// </summary>
+        private static List<SelectionNavigator> FindNavigatorsInContext(
             SelectionNavigator navigator
         )
         {
-            var navigators = new List<SelectionNavigator>(
-                UnityEngine.Object.FindObjectsByType<SelectionNavigator>(
-                    FindObjectsInactive.Include,
-                    FindObjectsSortMode.None
-                )
-            );
+            var navigators = new List<SelectionNavigator>();
 
-            // Preview scenes (e.g. an open prefab stage) are invisible to FindObjectsByType,
-            // so the selected navigator would otherwise be matched against unrelated scenes.
+            // Preview scenes (e.g. an open prefab stage) are invisible to FindObjectsByType.
             PrefabStage stage = PrefabStageUtility.GetPrefabStage(navigator.gameObject);
             if (stage != null)
             {
                 foreach (GameObject root in stage.scene.GetRootGameObjects())
-                    root.GetComponentsInChildren(true, navigators);
+                    navigators.AddRange(root.GetComponentsInChildren<SelectionNavigator>(true));
+
+                return navigators;
+            }
+
+            SelectionNavigator[] sceneNavigators =
+                UnityEngine.Object.FindObjectsByType<SelectionNavigator>(
+                    FindObjectsInactive.Include,
+                    FindObjectsSortMode.None
+                );
+            for (int i = 0; i < sceneNavigators.Length; i++)
+            {
+                if (sceneNavigators[i].gameObject.scene == navigator.gameObject.scene)
+                    navigators.Add(sceneNavigators[i]);
             }
 
             return navigators;
+        }
+
+        /// <summary>
+        /// Edit-time stand-in for <see cref="SelectionNavigator.IsValidTarget"/>. Menus are usually
+        /// saved hidden, so the source's own inactive parents count as open. Anything hidden on its
+        /// own, such as one of several swappable panels, stays unselectable.
+        /// </summary>
+        private static bool IsPreviewSelectable(
+            SelectionNavigator source,
+            SelectionNavigator candidate
+        ) => IsSelectableIgnoringActivity(source, candidate) && IsShownWith(source, candidate);
+
+        private static bool IsSelectableIgnoringActivity(
+            SelectionNavigator source,
+            SelectionNavigator candidate
+        )
+        {
+            if (candidate == null || candidate == source || !candidate.enabled)
+                return false;
+
+            UnityEngine.UI.Selectable selectable = candidate.Selectable;
+            if (selectable == null || !selectable.enabled || !selectable.interactable)
+                return false;
+
+            return MasksOverlap(source, candidate);
+        }
+
+        private static bool IsShownWith(SelectionNavigator source, SelectionNavigator candidate)
+        {
+            for (Transform current = candidate.transform; current != null; current = current.parent)
+            {
+                if (!current.gameObject.activeSelf && !source.transform.IsChildOf(current))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private void DrawFillPreferredTargets()
+        {
+            EditorGUILayout.Space(2);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.PrefixLabel(
+                    new GUIContent(
+                        "Fill Preferred Targets",
+                        $"Searches around this navigator and lists up to {MaxFilledTargets} targets per allowed "
+                            + "direction, nearest first. Visible targets come before ones hidden on their own, so "
+                            + "the list keeps working when a target is switched off. Edit the result to taste."
+                    )
+                );
+
+                if (
+                    GUILayout.Button(
+                        new GUIContent(
+                            "Empty Only",
+                            "Fill directions that have no preferred targets."
+                        ),
+                        EditorStyles.miniButtonLeft
+                    )
+                )
+                    FillPreferredTargets(replaceExisting: false);
+
+                if (
+                    GUILayout.Button(
+                        new GUIContent("Replace All", "Refill every allowed direction."),
+                        EditorStyles.miniButtonRight
+                    )
+                )
+                    FillPreferredTargets(replaceExisting: true);
+            }
+
+            EditorGUILayout.Space(2);
+        }
+
+        private void FillPreferredTargets(bool replaceExisting)
+        {
+            serializedObject.ApplyModifiedProperties();
+
+            foreach (UnityEngine.Object targetObject in targets)
+            {
+                var navigator = (SelectionNavigator)targetObject;
+                List<SelectionNavigator> candidates = FindNavigatorsInContext(navigator);
+                var serializedNavigator = new SerializedObject(navigator);
+
+                for (int i = 0; i < allDirections.Length; i++)
+                {
+                    SelectionNavigationDirection direction = allDirections[i];
+                    if ((navigator.AllowedDirections & direction) == 0)
+                        continue;
+
+                    SerializedProperty list = serializedNavigator
+                        .FindProperty(GetDirectionPropertyName(direction))
+                        .FindPropertyRelative("preferredTargets");
+                    if (!replaceExisting && list.arraySize > 0)
+                        continue;
+
+                    List<SelectionNavigator> ranked = RankCandidates(
+                        navigator,
+                        direction,
+                        candidates
+                    );
+                    list.arraySize = ranked.Count;
+                    for (int index = 0; index < ranked.Count; index++)
+                        list.GetArrayElementAtIndex(index).objectReferenceValue = ranked[index];
+                }
+
+                serializedNavigator.ApplyModifiedProperties();
+            }
+
+            serializedObject.Update();
+        }
+
+        private static List<SelectionNavigator> RankCandidates(
+            SelectionNavigator navigator,
+            SelectionNavigationDirection direction,
+            List<SelectionNavigator> candidates
+        )
+        {
+            var shown = new List<(SelectionNavigator Navigator, float Score)>();
+            var hidden = new List<(SelectionNavigator Navigator, float Score)>();
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                SelectionNavigator candidate = candidates[i];
+                if (!IsSelectableIgnoringActivity(navigator, candidate))
+                    continue;
+
+                if (!navigator.TryScoreAutomaticTarget(direction, candidate, out float score))
+                    continue;
+
+                (IsShownWith(navigator, candidate) ? shown : hidden).Add((candidate, score));
+            }
+
+            // OrderBy is stable, so exact ties keep candidate order like the live search does.
+            return shown
+                .OrderBy(entry => entry.Score)
+                .ThenByDescending(entry => entry.Navigator.Priority)
+                .Concat(
+                    hidden
+                        .OrderBy(entry => entry.Score)
+                        .ThenByDescending(entry => entry.Navigator.Priority)
+                )
+                .Take(MaxFilledTargets)
+                .Select(entry => entry.Navigator)
+                .ToList();
+        }
+
+        private static string GetDirectionPropertyName(SelectionNavigationDirection direction)
+        {
+            return direction switch
+            {
+                SelectionNavigationDirection.Up => "up",
+                SelectionNavigationDirection.Down => "down",
+                SelectionNavigationDirection.Left => "left",
+                SelectionNavigationDirection.Right => "right",
+                SelectionNavigationDirection.UpLeft => "upLeft",
+                SelectionNavigationDirection.UpRight => "upRight",
+                SelectionNavigationDirection.DownLeft => "downLeft",
+                SelectionNavigationDirection.DownRight => "downRight",
+                _
+                    => throw new ArgumentOutOfRangeException(
+                        nameof(direction),
+                        direction,
+                        "Expected one direction."
+                    ),
+            };
         }
 
         private void DrawLink(
@@ -662,7 +850,7 @@ namespace Compass.Editor
             if (line.sqrMagnitude <= Mathf.Epsilon)
                 return;
 
-            bool isValid = source.IsValidTarget(target);
+            bool isValid = IsPreviewSelectable(source, target);
             Color directionColor = GetDirectionColor(direction);
             Color linkColor =
                 linkKind == LinkKind.Wrap && isValid
