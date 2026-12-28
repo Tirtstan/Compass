@@ -34,6 +34,7 @@ namespace Compass.Tests
         [UnityTest]
         public IEnumerator SuccessfulMoveUsesEventDatasEventSystem()
         {
+            EventSystem previousEventSystem = EventSystem.current;
             var firstEventSystemObject = new GameObject(
                 "First EventSystem",
                 typeof(EventSystem),
@@ -46,26 +47,34 @@ namespace Compass.Tests
             );
             EventSystem firstEventSystem = firstEventSystemObject.GetComponent<EventSystem>();
             EventSystem secondEventSystem = secondEventSystemObject.GetComponent<EventSystem>();
+            EventSystem.current = firstEventSystem;
             SelectionNavigator source = CreateNavigator("Source", Vector2.zero);
             SelectionNavigator target = CreateNavigator("Target", new Vector2(200f, 0f));
             yield return null;
 
-            secondEventSystem.SetSelectedGameObject(source.gameObject);
-            var eventData = new AxisEventData(firstEventSystem)
+            try
             {
-                moveVector = Vector2.right,
-                moveDir = MoveDirection.Right,
-            };
+                secondEventSystem.SetSelectedGameObject(source.gameObject);
+                var eventData = new AxisEventData(firstEventSystem)
+                {
+                    moveVector = Vector2.right,
+                    moveDir = MoveDirection.Right,
+                };
 
-            source.OnMove(eventData);
+                source.OnMove(eventData);
 
-            Assert.That(firstEventSystem.currentSelectedGameObject, Is.EqualTo(target.gameObject));
-            Assert.That(eventData.used, Is.True);
-
-            Object.Destroy(source.gameObject);
-            Object.Destroy(target.gameObject);
-            Object.Destroy(firstEventSystemObject);
-            Object.Destroy(secondEventSystemObject);
+                Assert.That(firstEventSystem.currentSelectedGameObject, Is.EqualTo(target.gameObject));
+                Assert.That(eventData.used, Is.True);
+            }
+            finally
+            {
+                Object.Destroy(source.gameObject);
+                Object.Destroy(target.gameObject);
+                Object.Destroy(firstEventSystemObject);
+                Object.Destroy(secondEventSystemObject);
+                if (previousEventSystem != null)
+                    EventSystem.current = previousEventSystem;
+            }
         }
 
         [UnityTest]

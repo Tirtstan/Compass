@@ -8,6 +8,9 @@ namespace Compass.Editor
     /// Draws a <see cref="NavigationMask"/> as a mask field listing the named slots from <see cref="CompassSettings"/>.
     /// </summary>
     [CustomPropertyDrawer(typeof(NavigationMask))]
+#if UNITY_6000_7_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     public class NavigationMaskDrawer : PropertyDrawer
     {
         private const float ButtonWidth = 22f;

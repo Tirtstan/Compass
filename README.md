@@ -1,50 +1,47 @@
 # Compass
 
-Spatial selection navigation for uGUI in Unity 6. Add a Selection Navigator to your buttons, and a d-pad, stick or arrow key press selects the nearest selectable in that direction. You don't wire explicit navigation links, so moving or resizing elements doesn't break anything.
+<p>
+  <img alt="Unity 6.0+" src="https://img.shields.io/badge/Unity-6.0%2B-black?logo=unity">
+  <img alt="uGUI" src="https://img.shields.io/badge/UI-uGUI-5b6ee1">
+  <a href="LICENSE.md"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-lightgrey"></a>
+</p>
+
+**Spatial selection navigation for uGUI in Unity 6.** Add a `SelectionNavigator` to your buttons and a d-pad, stick, or arrow key selects the nearest target in that direction — no brittle explicit navigation graphs to rewire whenever layouts move or resize.
 
 ![Scene view showing the selected button's navigation links](Documentation~/images/scene-gizmos.png)
 
+## Why Compass
+
+- **Geometry over wiring.** Measures nearest-edge gaps and weights sideways offsets so rows and columns feel natural even when items resize or spawn dynamically.
+- **Per-direction overrides.** Add ordered **Preferred Targets**, tune **Search Angle** cones, enable **8-way diagonal** moves, or wrap along a list's long axis.
+- **Mask isolation.** Assign 32 named mask slots in **Project Settings › Compass** so popups never steal focus from menus behind them.
+- **Live Scene gizmos.** Inspect preferred (solid), spatial (dotted), and wrap links right in the Scene view — even inside hidden menus and prefabs.
+
 ## Install
 
-Compass needs Unity 6.0 or later. In **Window > Package Manager**, click **+ > Add package from git URL** and paste:
+In **Window › Package Manager › + › Install package from git URL**:
 
-```console
+```text
 https://github.com/Tirtstan/Compass.git
 ```
 
-Add `#v1.2.0` to the end of the URL to pin a version.
+Append a release tag (for example `#v1.2.1`) to pin a version.
 
-## Use
+## Quick Start
 
-1. Make sure your scene has an EventSystem with an input module.
-2. Add **Compass > Selection Navigator** to each `Selectable` that should take part in navigation.
-3. Enter Play Mode and move with a d-pad, stick or arrow keys.
-
-Compass sets each `Selectable`'s Navigation mode to None so Unity's built-in navigation doesn't also run.
+1. Make sure your scene has an `EventSystem` with an input module.
+2. Add **Compass › Selection Navigator** to each uGUI `Selectable` that takes part in navigation (Compass sets `Selectable.navigation` to `None` so Unity's built-in navigation doesn't fight it).
+3. Name your mask slots in **Edit › Project Settings › Compass** (saved in `ProjectSettings/CompassSettings.asset`), then pick them on each navigator.
 
 ![Selection Navigator Inspector](Documentation~/images/inspector.png)
 
-Each navigator has these settings:
-
-- **Directions** picks which of the 8 directions it handles, and which of them wrap to the other end of the row or column when nothing is found.
-- **Preferred Targets** lists, per direction, targets to try before the spatial search. The first valid one wins.
-- **Fill Preferred Targets** searches around the navigator and fills each direction with up to 3 nearby targets, nearest first, for you to trim. **Empty Only** skips directions that already have targets, and **Replace All** refills them.
-- **Search Angle** sets how wide the search cone is. You can override it per direction, and 0 turns off the spatial search for that direction.
-- **Priority** breaks ties between candidates at the same distance.
-
-While a navigator is selected, the Scene view draws its links, even inside menus that are saved hidden. Preferred links are solid, spatial links are dotted, and wrap links have a "(wrap)" label.
-
-### Masks
-
-Masks keep separate menus from selecting each other, such as a popup and the menu behind it. Two navigators can reach each other only when their masks share a slot.
-
-Name the slots in **Edit > Project Settings > Compass**, then pick them in each navigator's Navigation Mask dropdown. The names are saved to `ProjectSettings/CompassSettings.asset`, so commit that file.
+- **Directions** — toggle which of the 8 directions are active and which wrap around the sibling list.
+- **Preferred Targets & Fill** — list explicit targets tried before spatial search, or click **Fill Preferred Targets** (**Empty Only** / **Replace All**) to populate up to 3 nearby targets per direction.
+- **Search Angle & Priority** — tune per-direction cones (`0` disables spatial search for that direction) and break distance ties with **Priority**.
 
 ![Compass project settings](Documentation~/images/project-settings.png)
 
 ## Scripting
-
-Every Inspector setting has a matching property or method in the `Compass` namespace.
 
 ```csharp
 using Compass;
@@ -56,6 +53,11 @@ confirm.AllowedDirections = SelectionNavigationDirection.All;
 SelectionNavigator next = confirm.FindTarget(SelectionNavigationDirection.Down);
 ```
 
+## Companion Packages
+
+- **[Sentinal](https://github.com/Tirtstan/Sentinal)** — layered menus, Back routing, focus memory, tabs, action maps, and local-player UI (uGUI & UI Toolkit).
+- **[Input-Hints](https://github.com/Tirtstan/Input-Hints)** — device-aware input prompt glyphs for UI Toolkit, uGUI, TextMeshPro, and SpriteRenderer.
+
 ## License
 
-[MIT](LICENSE.md)
+[MIT](LICENSE.md) © Tirt
