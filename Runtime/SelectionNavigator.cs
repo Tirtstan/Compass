@@ -14,6 +14,9 @@ namespace Compass
     [AddComponentMenu("Compass/Selection Navigator")]
     [DisallowMultipleComponent]
     [RequireComponent(typeof(RectTransform), typeof(Selectable))]
+#if UNITY_6000_7_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     public sealed class SelectionNavigator : MonoBehaviour, IMoveHandler
     {
         internal const float DefaultSearchAngleValue = 60f;

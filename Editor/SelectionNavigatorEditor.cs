@@ -652,11 +652,18 @@ namespace Compass.Editor
                 return navigators;
             }
 
+#if UNITY_6000_7_OR_NEWER
+            SelectionNavigator[] sceneNavigators =
+                UnityEngine.Object.FindObjectsByType<SelectionNavigator>(
+                    FindObjectsInactive.Include
+                );
+#else
             SelectionNavigator[] sceneNavigators =
                 UnityEngine.Object.FindObjectsByType<SelectionNavigator>(
                     FindObjectsInactive.Include,
                     FindObjectsSortMode.None
                 );
+#endif
             for (int i = 0; i < sceneNavigators.Length; i++)
             {
                 if (sceneNavigators[i].gameObject.scene == navigator.gameObject.scene)

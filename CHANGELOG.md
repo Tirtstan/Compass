@@ -2,6 +2,17 @@
 
 This file lists the notable changes in each release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-28
+
+### Fixed
+
+- Added `[NoAutoStaticsCleanup]` under `UNITY_6000_7_OR_NEWER` on `SelectionNavigator` and `NavigationMaskDrawer` for Unity 6.7 lifecycle analyzer compliance (`UAL0010`/`UAL0013`) while preserving Unity 6.0+ compatibility.
+- Updated `SelectionNavigatorEditor` to use the non-obsolete `FindObjectsByType<T>(FindObjectsInactive)` overload on Unity 6.7+.
+
+### Changed
+
+- Refreshed `README.md` with badges and companion package links to Sentinal and Input Hints.
+
 ## [1.2.0] - 2026-11-28
 
 ### Added
